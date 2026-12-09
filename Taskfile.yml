@@ -89,7 +89,7 @@ tasks:
         '../{{.BINARY}}_{{.VERSION}}_windows_amd64.zip'
         '{{.BINARY}}.exe'
       - rm -rf -- dist/linux-amd64 dist/windows-amd64
-      - cd dist && sha256sum ./* > checksums.txt
+      - cd dist && sha256sum ./*.tar.gz ./*.zip > checksums.txt
 
   clean:
     desc: 删除本地构建和发布产物
