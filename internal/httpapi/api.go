@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +99,7 @@ func New(config Config) http.Handler {
 	mux.HandleFunc("GET /api/v1/devices", exactMethod(http.MethodGet, a.devices))
 	mux.HandleFunc("GET /api/v1/devices/{device_id}/status", exactMethod(http.MethodGet, a.status))
 	mux.HandleFunc("PUT /api/v1/devices/{device_id}/switch", exactMethod(http.MethodPut, a.setSwitch))
+	mux.HandleFunc("PUT /api/v1/devices/{device_id}/charging", exactMethod(http.MethodPut, a.controlCharging))
 	ui := webui.Handler()
 	mux.HandleFunc("GET /{$}", exactMethod(http.MethodGet, ui.ServeHTTP))
 	mux.HandleFunc("GET /assets/", exactMethod(http.MethodGet, ui.ServeHTTP))
@@ -109,6 +112,7 @@ func New(config Config) http.Handler {
 	mux.HandleFunc("/api/v1/devices", getOnly)
 	mux.HandleFunc("/api/v1/devices/{device_id}/status", getOnly)
 	mux.HandleFunc("/api/v1/devices/{device_id}/switch", methodNotAllowed(http.MethodPut))
+	mux.HandleFunc("/api/v1/devices/{device_id}/charging", methodNotAllowed(http.MethodPut))
 	notFound := func(w http.ResponseWriter, _ *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "not found")
 	}
@@ -214,11 +218,7 @@ func (a *api) setSwitch(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	if a.gateway == nil {
-		a.writeOperationError(w, errors.New("gateway unavailable"))
-		return
-	}
-	if err := a.gateway.SetSwitch(r.Context(), id, input.State); err != nil {
+	if err := a.updateSwitch(r.Context(), id, input.State); err != nil {
 		a.writeOperationError(w, err)
 		return
 	}
@@ -227,6 +227,57 @@ func (a *api) setSwitch(w http.ResponseWriter, r *http.Request) {
 		DeviceID string `json:"device_id"`
 		State    string `json:"state"`
 	}{Success: true, DeviceID: id, State: input.State})
+}
+
+func (a *api) controlCharging(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("device_id")
+	if !validDeviceID(id) {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	batteryLevel, batteryOK := parsePercentage(query["battery_level"])
+	lowThreshold, lowOK := parsePercentage(query["low_threshold"])
+	highThreshold, highOK := parsePercentage(query["high_threshold"])
+	if err != nil || !batteryOK || !lowOK || !highOK || lowThreshold >= highThreshold {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "battery_level, low_threshold and high_threshold must each be an integer from 0 to 100, with low_threshold below high_threshold")
+		return
+	}
+
+	action := "unchanged"
+	switch {
+	case batteryLevel < lowThreshold:
+		action = "on"
+	case batteryLevel > highThreshold:
+		action = "off"
+	}
+	if action != "unchanged" {
+		if err := a.updateSwitch(r.Context(), id, action); err != nil {
+			a.writeOperationError(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Success  bool   `json:"success"`
+		DeviceID string `json:"device_id"`
+		Action   string `json:"action"`
+	}{Success: true, DeviceID: id, Action: action})
+}
+
+func parsePercentage(values []string) (int, bool) {
+	value, ok := oneQueryValue(values)
+	if !ok {
+		return 0, false
+	}
+	percent, err := strconv.Atoi(value)
+	return percent, err == nil && percent >= 0 && percent <= 100
+}
+
+func (a *api) updateSwitch(ctx context.Context, id, state string) error {
+	if a.gateway == nil {
+		return errors.New("gateway unavailable")
+	}
+	return a.gateway.SetSwitch(ctx, id, state)
 }
 
 func validDeviceID(id string) bool { return deviceIDPattern.MatchString(id) }

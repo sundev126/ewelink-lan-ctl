@@ -13,6 +13,7 @@
 - 实时列出账号全部家庭中的受支持设备。
 - 实时读取单个设备的在线状态和开关状态。
 - 以幂等的 `on`、`off` 操作控制开关，不提供 `toggle`。
+- 根据 iPhone 快捷指令上报的当前电量和两个阈值决定是否打开或关闭指定插座。
 - 支持标量 `params.switch` 和 `params.switches` 中的 `outlet: 0`。
 - 提供健康检查、稳定的 JSON 错误结构和脱敏日志。
 - 内置网页控制面板，可查看插座状态、手动开关、绑定账号并复制快捷指令地址，详见 [网页控制面板设计](2026-10-27-web-gui-design.md)。
@@ -68,6 +69,11 @@ Token 生命周期包含以下处理：
 | `GET /api/v1/devices` | 实时列出受支持设备 |
 | `GET /api/v1/devices/{device_id}/status` | 实时读取一个设备的状态 |
 | `PUT /api/v1/devices/{device_id}/switch` | 将一个设备显式设置为 `on` 或 `off` |
+| `PUT /api/v1/devices/{device_id}/charging` | 根据本次上报的电量和阈值决定是否开关插座 |
+
+充电接口从 URL 读取 `battery_level`、`low_threshold`、`high_threshold`。三个参数各传一次，均为 `0` 到 `100` 的整数百分比，且低阈值严格小于高阈值。参数无效时返回 `400 invalid_request`。
+
+电量严格低于低阈值时执行 `on`，严格高于高阈值时执行 `off`，均复用手动开关的云端控制逻辑。电量落在闭区间内时直接返回 `unchanged`，无需调用 eWeLink。成功响应包含 `success`、`device_id` 和 `action`。电量和阈值仅用于本次请求，由快捷指令决定何时上报。
 
 `/api/v1` 接口和控制面板有意不实现调用方认证。部署时必须通过可信 LAN、VPN 或带认证的反向代理限制访问，不能直接暴露到互联网。能够访问服务的调用者也可以启动 OAuth 并重新绑定账号。
 

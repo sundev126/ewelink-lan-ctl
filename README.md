@@ -182,7 +182,7 @@ http://server.lan:33998/
 - 查看全部受支持插座的名称、在线状态和供电状态，并手动刷新。
 - 通过“开”“关”按钮显式控制插座；离线插座不可操作，失败时在对应插座下显示原因。
 - 在未绑定账号时进入 OAuth 绑定流程。
-- 展开“快捷指令设置”，查看设备 ID 并复制开关地址，用于下文的 iPhone 自动化。
+- 展开“快捷指令设置”，查看设备 ID 并复制充电接口地址，用于下文的 iPhone 自动化。
 
 页面文件编译进二进制，不依赖外部 CDN 或字体，与 API 共用同一端口和访问控制要求。
 
@@ -239,6 +239,22 @@ curl --fail-with-body \
 
 切换响应成功表示 eWeLink 已接受并处理该命令；需要后续读取时，请查询状态 endpoint。
 
+### 按电量控制充电
+
+通过 `PUT /api/v1/devices/{device_id}/charging` 上报当前电量 `battery_level`、低电量阈值 `low_threshold` 和高电量阈值 `high_threshold`。三个 URL 查询参数都必填，取值为 `0` 到 `100` 的整数百分比，且低阈值必须小于高阈值。
+
+```bash
+curl --fail-with-body -X PUT \
+  "$BASE_URL/api/v1/devices/$DEVICE_ID/charging?battery_level=19&low_threshold=20&high_threshold=80"
+# {"success":true,"device_id":"1000123456","action":"on"}
+```
+
+| 电量 | 服务操作 | 响应中的 `action` |
+| --- | --- | --- |
+| 严格低于低阈值 | 打开插座 | `on` |
+| 严格高于高阈值 | 关闭插座 | `off` |
+| 介于两阈值之间，含两个端点 | 保持原状，直接返回 | `unchanged` |
+
 ### JSON 错误
 
 所有 REST 错误和 OAuth 回调失败都使用稳定的 JSON 封装：
@@ -256,26 +272,15 @@ curl --fail-with-body \
 
 ## iPhone 自动化
 
-为每台 iPhone 及其充电插座分别创建自动化。首先在控制面板的“快捷指令设置”中复制对应插座的开关地址，或调用 `GET /api/v1/devices` 找到对应插座，然后在两项自动化中始终使用其准确的 `device_id`。iPhone 必须能够通过受信任的 LAN 或 VPN 访问服务器。
+在控制面板的“快捷指令设置”中复制 iPhone 对应插座的充电接口地址。iPhone 必须能够通过受信任的 LAN 或 VPN 访问服务器。
 
-在快捷指令中设置充电自动化：
+1. 新建一条快捷指令，添加 **获取电池状态** 操作并选择电池电量。部分 iOS 版本将该操作显示为 **获取电池电量**。
+2. 添加 **获取 URL 内容** 操作，方法选择 `PUT`，请求体留空。在充电接口地址后添加查询参数，点选上一步的电量输出作为 `battery_level` 的值，并填入两个阈值。
 
-1. 为 **电池电量** 的 **低于 20%** 创建个人自动化。
-2. 添加 **获取 URL 内容**，URL 为 `http://server.lan:33998/api/v1/devices/<DEVICE_ID>/switch`。
-3. 将方法设为 `PUT`、请求体设为 `JSON`，并添加文本字段 `state`，其值为 `on`。
-4. 如果 iOS 提供该选项，请关闭 **运行前询问**。
+   ```text
+   http://server.lan:33998/api/v1/devices/1000123456/charging?battery_level=【电量变量】&low_threshold=20&high_threshold=80
+   ```
 
-设置停止充电自动化：
+3. 创建两个 **电池电量** 个人自动化，以 **低于 20%** 和 **高于 80%** 为触发条件，都运行同一条快捷指令。修改阈值时，同步更新快捷指令的 URL 参数和两个触发条件。可将个人自动化设为立即运行。参考 [Apple 的电池电量触发器说明](https://support.apple.com/zh-hans/guide/shortcuts/apde31e9638b/ios)和[个人自动化说明](https://support.apple.com/zh-hans/guide/shortcuts/apdfbdbd7123/ios)。
 
-1. 为 **电池电量** 的 **高于 80%** 创建个人自动化。
-2. 使用相同的设备专属 URL 和设置，但将 `state` 设为 `off`。
-3. 如果 iOS 提供该选项，请关闭 **运行前询问**。
-
-简而言之，为每个 device ID 重复设置这一对自动化：
-
-```text
-低于 20% -> PUT /api/v1/devices/<DEVICE_ID>/switch {"state":"on"}
-高于 80% -> PUT /api/v1/devices/<DEVICE_ID>/switch {"state":"off"}
-```
-
-不要将一个插座的 `device_id` 用于另一台 iPhone。
+一台 iPhone 使用自己的插座地址。配置完成后可以手动运行一次快捷指令，让服务按当前电量立即判断。

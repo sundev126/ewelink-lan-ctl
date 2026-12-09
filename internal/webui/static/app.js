@@ -138,7 +138,7 @@
       sides: [...root.querySelectorAll(".rocker-side")],
       deviceID: root.querySelector(".device-id"),
       model: root.querySelector(".device-model"),
-      url: root.querySelector(".switch-url"),
+      url: root.querySelector(".charging-url"),
       copy: root.querySelector(".copy"),
     };
     for (const side of entry.sides) {
@@ -159,7 +159,7 @@
     entry.rocker.setAttribute("aria-label", `${name} 电源`);
     entry.deviceID.textContent = device.device_id;
     entry.model.textContent = device.model ? `${device.model}（UIID ${device.uiid}）` : `UIID ${device.uiid}`;
-    entry.url.value = new URL(`/api/v1/devices/${encodeURIComponent(device.device_id)}/switch`, location.origin).href;
+    entry.url.value = new URL(`/api/v1/devices/${encodeURIComponent(device.device_id)}/charging`, location.origin).href;
     syncControls(entry);
   }
 

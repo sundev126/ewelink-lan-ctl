@@ -54,13 +54,13 @@
         <dt>型号</dt>
         <dd class="device-model"></dd>
       </dl>
-      <label class="url-label">开关地址
+      <label class="url-label">充电接口地址
         <span class="url-row">
-          <input class="switch-url" type="text" readonly spellcheck="false">
+          <input class="charging-url" type="text" readonly spellcheck="false">
           <button type="button" class="copy">复制</button>
         </span>
       </label>
-      <p class="hint">在快捷指令的“获取 URL 内容”中使用 PUT 方法，请求体为 JSON，字段 state 填 on 或 off。</p>
+      <p class="hint">在快捷指令中，用 PUT 请求此地址，并在 URL 后加上 ?battery_level=当前电量&amp;low_threshold=低电量阈值&amp;high_threshold=高电量阈值。三个值都填写整数百分比。</p>
     </details>
   </li>
 </template>
