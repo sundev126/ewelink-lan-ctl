@@ -28,6 +28,24 @@
   <main>
     <ul class="plates" id="plates" aria-label="插座列表"></ul>
     <p class="empty" id="empty" hidden>账号下没有可控制的单路插座。在易微联 App 中添加插座后，点击刷新。</p>
+
+    <details class="request-log" id="request-log">
+      <summary id="request-log-title">客户端请求日志</summary>
+      <div class="log-toolbar">
+        <p id="log-status" role="status"></p>
+        <button type="button" id="log-refresh">刷新日志</button>
+      </div>
+      <table aria-labelledby="request-log-title" id="log-table" hidden>
+        <thead>
+          <tr>
+            <th scope="col">时间与来源</th>
+            <th scope="col">请求</th>
+            <th scope="col">响应</th>
+          </tr>
+        </thead>
+        <tbody id="log-rows"></tbody>
+      </table>
+    </details>
   </main>
 
   <footer class="footer" id="footer" hidden>
@@ -63,6 +81,14 @@
       <p class="hint">在快捷指令中，用 PUT 请求此地址，并在 URL 后加上 ?battery_level=当前电量&amp;low_threshold=低电量阈值&amp;high_threshold=高电量阈值。三个值都填写整数百分比。</p>
     </details>
   </li>
+</template>
+
+<template id="log-row-template">
+  <tr>
+    <td><time></time><span class="log-client log-meta"></span></td>
+    <td><strong class="log-method"></strong> <span class="log-route"></span><span class="log-charging log-meta" hidden></span></td>
+    <td><strong class="log-result"></strong><span class="log-action"></span><span class="log-duration log-meta"></span></td>
+  </tr>
 </template>
 
 <noscript><p class="page">控制面板需要启用 JavaScript。</p></noscript>

@@ -62,8 +62,9 @@ type api struct {
 	now     func() time.Time
 	logger  *slog.Logger
 
-	stateMu sync.Mutex
-	states  map[string]time.Time
+	stateMu     sync.Mutex
+	states      map[string]time.Time
+	requestLogs requestLogBuffer
 }
 
 func New(config Config) http.Handler {
@@ -93,13 +94,18 @@ func New(config Config) http.Handler {
 			handler(w, r)
 		}
 	}
+	registerDeviceRoute := func(method, route string, handler http.HandlerFunc) {
+		mux.HandleFunc(method+" "+route, identifyRequestRoute(route, exactMethod(method, handler)))
+		mux.HandleFunc(route, identifyRequestRoute(route, methodNotAllowed(method)))
+	}
 	mux.HandleFunc("GET /healthz", exactMethod(http.MethodGet, a.health))
 	mux.HandleFunc("GET /oauth/start", exactMethod(http.MethodGet, a.oauthStart))
 	mux.HandleFunc("GET /callback", exactMethod(http.MethodGet, a.callback))
-	mux.HandleFunc("GET /api/v1/devices", exactMethod(http.MethodGet, a.devices))
-	mux.HandleFunc("GET /api/v1/devices/{device_id}/status", exactMethod(http.MethodGet, a.status))
-	mux.HandleFunc("PUT /api/v1/devices/{device_id}/switch", exactMethod(http.MethodPut, a.setSwitch))
-	mux.HandleFunc("PUT /api/v1/devices/{device_id}/charging", exactMethod(http.MethodPut, a.controlCharging))
+	registerDeviceRoute(http.MethodGet, "/api/v1/devices", a.devices)
+	registerDeviceRoute(http.MethodGet, "/api/v1/devices/{device_id}/status", a.status)
+	registerDeviceRoute(http.MethodPut, "/api/v1/devices/{device_id}/switch", a.setSwitch)
+	registerDeviceRoute(http.MethodPut, "/api/v1/devices/{device_id}/charging", a.controlCharging)
+	mux.HandleFunc("GET "+requestLogsPath, exactMethod(http.MethodGet, a.listRequestLogs))
 	ui := webui.Handler()
 	mux.HandleFunc("GET /{$}", exactMethod(http.MethodGet, ui.ServeHTTP))
 	mux.HandleFunc("GET /assets/", exactMethod(http.MethodGet, ui.ServeHTTP))
@@ -109,16 +115,13 @@ func New(config Config) http.Handler {
 	mux.HandleFunc("/healthz", getOnly)
 	mux.HandleFunc("/oauth/start", getOnly)
 	mux.HandleFunc("/callback", getOnly)
-	mux.HandleFunc("/api/v1/devices", getOnly)
-	mux.HandleFunc("/api/v1/devices/{device_id}/status", getOnly)
-	mux.HandleFunc("/api/v1/devices/{device_id}/switch", methodNotAllowed(http.MethodPut))
-	mux.HandleFunc("/api/v1/devices/{device_id}/charging", methodNotAllowed(http.MethodPut))
+	mux.HandleFunc(requestLogsPath, getOnly)
 	notFound := func(w http.ResponseWriter, _ *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "not found")
 	}
 	mux.HandleFunc("/api/v1", notFound)
 	mux.HandleFunc("/api/v1/", notFound)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return a.logClientRequests(func(w http.ResponseWriter, r *http.Request) {
 		if malformedDevicePath(r.URL.Path) {
 			writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 			return
@@ -211,12 +214,21 @@ func (a *api) setSwitch(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		State string `json:"state"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxSwitchBodyBytes)
+	// MaxBytesReader uses the original writer to signal oversized requests to net/http.
+	logged, _ := w.(*requestLogResponse)
+	bodyWriter := w
+	if logged != nil {
+		bodyWriter = logged.ResponseWriter
+	}
+	r.Body = http.MaxBytesReader(bodyWriter, r.Body, maxSwitchBodyBytes)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil || requireEOF(decoder) != nil || (input.State != "on" && input.State != "off") {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
+	}
+	if logged != nil {
+		logged.entry.Action = input.State
 	}
 	if err := a.updateSwitch(r.Context(), id, input.State); err != nil {
 		a.writeOperationError(w, err)
@@ -250,6 +262,12 @@ func (a *api) controlCharging(w http.ResponseWriter, r *http.Request) {
 		action = "on"
 	case batteryLevel > highThreshold:
 		action = "off"
+	}
+	if logged, ok := w.(*requestLogResponse); ok {
+		logged.entry.Charging = &chargingLogInput{
+			BatteryLevel: batteryLevel, LowThreshold: lowThreshold, HighThreshold: highThreshold,
+		}
+		logged.entry.Action = action
 	}
 	if action != "unchanged" {
 		if err := a.updateSwitch(r.Context(), id, action); err != nil {
@@ -344,6 +362,9 @@ func classifyOperationError(err error) (int, string, string) {
 }
 
 func writeAPIError(w http.ResponseWriter, status int, code, message string) {
+	if logged, ok := w.(*requestLogResponse); ok {
+		logged.entry.ErrorCode = code
+	}
 	writeJSON(w, status, struct {
 		Error struct {
 			Code    string `json:"code"`

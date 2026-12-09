@@ -385,6 +385,126 @@ h1 {
   max-width: 34em;
 }
 
+/* Client request log */
+
+.request-log {
+  --log-paper: #fff;
+  --log-heading: #f7f7f8;
+  --log-line: #d8dbe0;
+  --log-accent: #002fa7;
+  margin-top: 24px;
+  border: 1px solid var(--log-line);
+  background: var(--log-paper);
+  font-family: "Helvetica Neue", "PingFang SC", system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.request-log summary {
+  padding: 12px 16px;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.request-log[open] summary {
+  border-bottom: 1px solid var(--log-line);
+}
+
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+}
+
+.log-toolbar p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.log-toolbar button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--log-line);
+  background: var(--log-paper);
+  color: var(--log-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.log-toolbar button:hover {
+  border-color: var(--log-accent);
+}
+
+.log-toolbar button:disabled {
+  color: var(--muted);
+  cursor: progress;
+}
+
+.request-log table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.request-log th,
+.request-log td {
+  padding: 8px 16px;
+  border-top: 1px solid var(--log-line);
+  overflow-wrap: anywhere;
+  text-align: left;
+  vertical-align: top;
+}
+
+.request-log th {
+  background: var(--log-heading);
+}
+
+.request-log th:first-child,
+.request-log th:last-child {
+  width: 25%;
+}
+
+.log-meta,
+.log-result {
+  display: block;
+}
+
+.log-meta {
+  color: var(--muted);
+}
+
+.log-method {
+  color: var(--log-accent);
+}
+
+.log-result[data-failed="true"] {
+  color: var(--danger);
+}
+
+@media (max-width: 40rem) {
+  .request-log th,
+  .request-log td {
+    padding-inline: 8px;
+  }
+
+  .request-log th:last-child {
+    width: 28%;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .request-log {
+    --log-paper: #1e2627;
+    --log-heading: #242c32;
+    --log-line: #40505c;
+    --log-accent: #a4baff;
+  }
+}
+
 /* Empty and footer */
 
 .empty {

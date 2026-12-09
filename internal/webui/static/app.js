@@ -2,6 +2,9 @@
 
 (() => {
   const autoRefreshAfter = 60 * 1000;
+  const logTime = new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
 
   const errorMessages = {
     network: "无法连接到控制服务，请检查网络后重试。",
@@ -30,6 +33,12 @@
     empty: $("empty"),
     template: $("plate-template"),
     footer: $("footer"),
+    requestLog: $("request-log"),
+    logRefresh: $("log-refresh"),
+    logStatus: $("log-status"),
+    logTable: $("log-table"),
+    logRows: $("log-rows"),
+    logTemplate: $("log-row-template"),
   };
 
   const entries = new Map();
@@ -89,6 +98,52 @@
       elements.refresh.disabled = false;
       elements.refresh.textContent = "刷新";
     }
+  }
+
+  async function loadRequestLogs() {
+    if (elements.logRefresh.disabled) {
+      return;
+    }
+    elements.logRefresh.disabled = true;
+    elements.logStatus.textContent = "正在读取请求日志…";
+    try {
+      const { logs, limit } = await request("/api/v1/request-logs");
+      elements.logRows.replaceChildren(...logs.map(requestLogRow));
+      elements.logTable.hidden = logs.length === 0;
+      const count = logs.length ? `${logs.length} 条记录` : "暂无客户端请求";
+      elements.logStatus.textContent = `${count} · 最多保留 ${limit} 条，重启后清空`;
+    } catch (error) {
+      elements.logStatus.textContent = `无法刷新请求日志。${error instanceof APIError ? error.message : "服务响应格式有误。"}`;
+    } finally {
+      elements.logRefresh.disabled = false;
+    }
+  }
+
+  function requestLogRow(log) {
+    const row = elements.logTemplate.content.firstElementChild.cloneNode(true);
+    const time = row.querySelector("time");
+    time.dateTime = log.timestamp;
+    time.textContent = logTime.format(new Date(log.timestamp));
+    row.querySelector(".log-client").textContent = log.client_ip ?? "来源未知";
+    row.querySelector(".log-method").textContent = log.method;
+    row.querySelector(".log-route").textContent = log.route.replace("{device_id}", log.device_id ?? "{device_id}");
+    if (log.charging) {
+      const { battery_level: battery, low_threshold: low, high_threshold: high } = log.charging;
+      const charging = row.querySelector(".log-charging");
+      charging.textContent = `电量 ${battery}% · 阈值 ${low}% / ${high}%`;
+      charging.hidden = false;
+    }
+    const result = row.querySelector(".log-result");
+    result.textContent = log.error_code ? `HTTP ${log.status} · ${log.error_code}` : `HTTP ${log.status}`;
+    result.dataset.failed = String(log.status >= 400);
+    const actions = {
+      on: log.status < 400 ? "打开插座" : "拟打开插座",
+      off: log.status < 400 ? "关闭插座" : "拟关闭插座",
+      unchanged: "保持原状",
+    };
+    row.querySelector(".log-action").textContent = actions[log.action] ?? "";
+    row.querySelector(".log-duration").textContent = `${log.duration_ms} ms`;
+    return row;
   }
 
   function render(devices) {
@@ -287,6 +342,12 @@
   }
 
   elements.refresh.addEventListener("click", loadDevices);
+  elements.logRefresh.addEventListener("click", loadRequestLogs);
+  elements.requestLog.addEventListener("toggle", () => {
+    if (elements.requestLog.open) {
+      loadRequestLogs();
+    }
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && Date.now() - lastLoaded > autoRefreshAfter) {
       loadDevices();
