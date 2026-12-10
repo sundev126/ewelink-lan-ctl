@@ -79,38 +79,22 @@ func (w *requestLogResponse) Write(data []byte) (int, error) {
 
 func (w *requestLogResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func identifyRequestRoute(route string, handler http.HandlerFunc) http.HandlerFunc {
+func (a *api) logSwitchRequest(route string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if logged, ok := w.(*requestLogResponse); ok {
-			logged.entry.Route = route
-			if id := r.PathValue("device_id"); validDeviceID(id) {
-				logged.entry.DeviceID = strings.Clone(id)
-			}
-		}
-		handler(w, r)
-	}
-}
-
-func (a *api) logClientRequests(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
-		if path == requestLogsPath || (path != "/api/v1" && !strings.HasPrefix(path, "/api/v1/")) {
-			next(w, r)
+		start := time.Now()
+		logged := &requestLogResponse{ResponseWriter: w}
+		next(logged, r)
+		entry := logged.entry
+		if entry.Action != "on" && entry.Action != "off" {
 			return
 		}
-		start := time.Now()
-		logged := &requestLogResponse{ResponseWriter: w, entry: requestLog{
-			Timestamp: start.UTC(),
-			ClientIP:  requestClientIP(r.RemoteAddr),
-			Method:    strings.Clone(r.Method[:min(len(r.Method), 32)]),
-			Route:     "/api/v1/*",
-		}}
-		next(logged, r)
-		if logged.entry.Status == 0 {
-			logged.entry.Status = http.StatusOK
-		}
-		logged.entry.DurationMS = time.Since(start).Milliseconds()
-		a.requestLogs.add(logged.entry)
+		entry.Timestamp = start.UTC()
+		entry.ClientIP = requestClientIP(r.RemoteAddr)
+		entry.Method = http.MethodPut
+		entry.Route = route
+		entry.DeviceID = strings.Clone(r.PathValue("device_id"))
+		entry.DurationMS = time.Since(start).Milliseconds()
+		a.requestLogs.add(entry)
 	}
 }
 

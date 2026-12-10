@@ -94,17 +94,17 @@ func New(config Config) http.Handler {
 			handler(w, r)
 		}
 	}
-	registerDeviceRoute := func(method, route string, handler http.HandlerFunc) {
-		mux.HandleFunc(method+" "+route, identifyRequestRoute(route, exactMethod(method, handler)))
-		mux.HandleFunc(route, identifyRequestRoute(route, methodNotAllowed(method)))
+	registerSwitchRoute := func(route string, handler http.HandlerFunc) {
+		mux.HandleFunc("PUT "+route, a.logSwitchRequest(route, handler))
+		mux.HandleFunc(route, methodNotAllowed(http.MethodPut))
 	}
 	mux.HandleFunc("GET /healthz", exactMethod(http.MethodGet, a.health))
 	mux.HandleFunc("GET /oauth/start", exactMethod(http.MethodGet, a.oauthStart))
 	mux.HandleFunc("GET /callback", exactMethod(http.MethodGet, a.callback))
-	registerDeviceRoute(http.MethodGet, "/api/v1/devices", a.devices)
-	registerDeviceRoute(http.MethodGet, "/api/v1/devices/{device_id}/status", a.status)
-	registerDeviceRoute(http.MethodPut, "/api/v1/devices/{device_id}/switch", a.setSwitch)
-	registerDeviceRoute(http.MethodPut, "/api/v1/devices/{device_id}/charging", a.controlCharging)
+	mux.HandleFunc("GET /api/v1/devices", exactMethod(http.MethodGet, a.devices))
+	mux.HandleFunc("GET /api/v1/devices/{device_id}/status", exactMethod(http.MethodGet, a.status))
+	registerSwitchRoute("/api/v1/devices/{device_id}/switch", a.setSwitch)
+	registerSwitchRoute("/api/v1/devices/{device_id}/charging", a.controlCharging)
 	mux.HandleFunc("GET "+requestLogsPath, exactMethod(http.MethodGet, a.listRequestLogs))
 	ui := webui.Handler()
 	mux.HandleFunc("GET /{$}", exactMethod(http.MethodGet, ui.ServeHTTP))
@@ -115,13 +115,15 @@ func New(config Config) http.Handler {
 	mux.HandleFunc("/healthz", getOnly)
 	mux.HandleFunc("/oauth/start", getOnly)
 	mux.HandleFunc("/callback", getOnly)
+	mux.HandleFunc("/api/v1/devices", getOnly)
+	mux.HandleFunc("/api/v1/devices/{device_id}/status", getOnly)
 	mux.HandleFunc(requestLogsPath, getOnly)
 	notFound := func(w http.ResponseWriter, _ *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "not found")
 	}
 	mux.HandleFunc("/api/v1", notFound)
 	mux.HandleFunc("/api/v1/", notFound)
-	return a.logClientRequests(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if malformedDevicePath(r.URL.Path) {
 			writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 			return
@@ -263,13 +265,13 @@ func (a *api) controlCharging(w http.ResponseWriter, r *http.Request) {
 	case batteryLevel > highThreshold:
 		action = "off"
 	}
-	if logged, ok := w.(*requestLogResponse); ok {
-		logged.entry.Charging = &chargingLogInput{
-			BatteryLevel: batteryLevel, LowThreshold: lowThreshold, HighThreshold: highThreshold,
-		}
-		logged.entry.Action = action
-	}
 	if action != "unchanged" {
+		if logged, ok := w.(*requestLogResponse); ok {
+			logged.entry.Charging = &chargingLogInput{
+				BatteryLevel: batteryLevel, LowThreshold: lowThreshold, HighThreshold: highThreshold,
+			}
+			logged.entry.Action = action
+		}
 		if err := a.updateSwitch(r.Context(), id, action); err != nil {
 			a.writeOperationError(w, err)
 			return

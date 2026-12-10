@@ -110,7 +110,7 @@
       const { logs, limit } = await request("/api/v1/request-logs");
       elements.logRows.replaceChildren(...logs.map(requestLogRow));
       elements.logTable.hidden = logs.length === 0;
-      const count = logs.length ? `${logs.length} 条记录` : "暂无客户端请求";
+      const count = logs.length ? `${logs.length} 条记录` : "暂无开关请求";
       elements.logStatus.textContent = `${count} · 最多保留 ${limit} 条，重启后清空`;
     } catch (error) {
       elements.logStatus.textContent = `无法刷新请求日志。${error instanceof APIError ? error.message : "服务响应格式有误。"}`;
@@ -139,7 +139,6 @@
     const actions = {
       on: log.status < 400 ? "打开插座" : "拟打开插座",
       off: log.status < 400 ? "关闭插座" : "拟关闭插座",
-      unchanged: "保持原状",
     };
     row.querySelector(".log-action").textContent = actions[log.action] ?? "";
     row.querySelector(".log-duration").textContent = `${log.duration_ms} ms`;
