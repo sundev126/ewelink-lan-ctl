@@ -15,8 +15,8 @@ usage() {
 用法：
   sudo ./uninstall.sh [--purge]
 
-默认仅移除程序和 systemd 服务，保留配置及 OAuth 状态，方便以后重装。
-使用 --purge 会额外永久删除配置、OAuth 状态和专用系统用户。
+默认移除程序和 systemd 服务，保留配置、OAuth 凭据和开关请求日志。
+使用 --purge 会额外永久删除配置、OAuth 凭据、开关请求日志和专用系统用户。
 EOF
 }
 
@@ -59,10 +59,10 @@ if [[ "$purge" == true ]]; then
   if getent group ewelink >/dev/null 2>&1; then
     groupdel ewelink
   fi
-  printf '%s 已彻底卸载，配置和 OAuth 状态已删除。\n' "${SERVICE_NAME%.service}"
+  printf '%s 已彻底卸载，配置、OAuth 凭据和开关请求日志已删除。\n' "${SERVICE_NAME%.service}"
 else
   printf '%s 已卸载。\n' "${SERVICE_NAME%.service}"
   printf '已保留配置：%s\n' "$CONFIG_PATH"
-  printf '已保留 OAuth 状态：%s\n' "$STATE_DIR"
+  printf '已保留 OAuth 凭据和开关请求日志目录 %s\n' "$STATE_DIR"
   printf '如需彻底清理，请运行：sudo ./uninstall.sh --purge\n'
 fi

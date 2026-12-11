@@ -48,11 +48,12 @@ type TokenManager interface {
 }
 
 type Config struct {
-	Gateway Gateway
-	OAuth   OAuthClient
-	Tokens  TokenManager
-	Now     func() time.Time
-	Logger  *slog.Logger
+	Gateway        Gateway
+	OAuth          OAuthClient
+	Tokens         TokenManager
+	Now            func() time.Time
+	Logger         *slog.Logger
+	RequestLogFile string
 }
 
 type api struct {
@@ -77,6 +78,9 @@ func New(config Config) http.Handler {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	a := &api{gateway: config.Gateway, oauth: config.OAuth, tokens: config.Tokens, now: now, logger: logger, states: make(map[string]time.Time)}
+	if err := a.requestLogs.load(config.RequestLogFile); err != nil {
+		a.logger.Warn("request log could not be loaded, using memory", "category", "request_log_read")
+	}
 	mux := http.NewServeMux()
 	methodNotAllowed := func(allow string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {

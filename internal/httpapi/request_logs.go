@@ -1,12 +1,18 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zm/ewelink-lan-ctl/internal/store"
 )
 
 const (
@@ -34,15 +40,49 @@ type requestLog struct {
 }
 
 type requestLogBuffer struct {
+	path    string
 	mu      sync.Mutex
 	entries [requestLogLimit]requestLog
 	next    int
 	size    int
 }
 
-func (b *requestLogBuffer) add(entry requestLog) {
+// load restores the newest records before serving requests. A read error leaves the original file intact.
+func (b *requestLogBuffer) load(path string) error {
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err == nil {
+		var entries []requestLog
+		if err := json.Unmarshal(data, &entries); err != nil {
+			return err
+		}
+		for i := min(len(entries), len(b.entries)) - 1; i >= 0; i-- {
+			b.push(entries[i])
+		}
+	}
+	b.path = path
+	return nil
+}
+
+func (b *requestLogBuffer) add(entry requestLog) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.push(entry)
+	if b.path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
+		return err
+	}
+	return store.ReplaceJSONFile(b.path, b.snapshotLocked())
+}
+
+func (b *requestLogBuffer) push(entry requestLog) {
 	b.entries[b.next] = entry
 	b.next = (b.next + 1) % len(b.entries)
 	b.size = min(b.size+1, len(b.entries))
@@ -51,6 +91,10 @@ func (b *requestLogBuffer) add(entry requestLog) {
 func (b *requestLogBuffer) snapshot() []requestLog {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.snapshotLocked()
+}
+
+func (b *requestLogBuffer) snapshotLocked() []requestLog {
 	entries := make([]requestLog, b.size)
 	for i := range entries {
 		entries[i] = b.entries[(b.next+len(b.entries)-1-i)%len(b.entries)]
@@ -94,7 +138,9 @@ func (a *api) logSwitchRequest(route string, next http.HandlerFunc) http.Handler
 		entry.Route = route
 		entry.DeviceID = strings.Clone(r.PathValue("device_id"))
 		entry.DurationMS = time.Since(start).Milliseconds()
-		a.requestLogs.add(entry)
+		if err := a.requestLogs.add(entry); err != nil {
+			a.logger.Warn("request log could not be saved", "category", "request_log_write")
+		}
 	}
 }
 

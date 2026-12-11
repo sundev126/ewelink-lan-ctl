@@ -98,10 +98,11 @@ func buildHandler(cfg config.Config, httpClient *http.Client, logger *slog.Logge
 	logCredentialLoad(context.Background(), manager, logger)
 	gateway := &ewelink.Gateway{Tokens: manager, Client: client}
 	handler := httpapi.New(httpapi.Config{
-		Gateway: gateway,
-		OAuth:   client,
-		Tokens:  manager,
-		Logger:  logger,
+		Gateway:        gateway,
+		OAuth:          client,
+		Tokens:         manager,
+		Logger:         logger,
+		RequestLogFile: cfg.StateFile + ".request-logs.json",
 	})
 	return handler, manager, nil
 }

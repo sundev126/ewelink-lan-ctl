@@ -56,7 +56,7 @@ sudo ./install.sh --version v1.0.0 ./.env
 
 脚本会验证 Release 的 SHA-256 校验和，安装二进制和 systemd unit，创建 `ewelink` 专用用户，并启动服务。再次执行脚本可以升级；未传入配置文件时会保留现有 `/etc/ewelink-lan-ctl.env`，OAuth 状态始终保存在 `/var/lib/ewelink-lan-ctl/state.json`。
 
-一键卸载默认保留配置和 OAuth 状态：
+一键卸载默认保留配置、OAuth 状态和开关请求日志。
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/sundev126/ewelink-lan-ctl/main/deploy/uninstall.sh
@@ -65,7 +65,7 @@ less uninstall.sh
 sudo ./uninstall.sh
 ```
 
-只有确认不再需要配置和 OAuth 凭据时，才执行彻底清理：
+彻底清理会删除配置、OAuth 凭据和开关请求日志。
 
 ```bash
 sudo ./uninstall.sh --purge
@@ -119,7 +119,7 @@ sudo journalctl -u ewelink-lan-ctl -f
 
 ## Docker Compose
 
-发布镜像在 Debian Bookworm 上使用 Go 1.22 构建静态二进制文件，然后在带有 CA 证书的 Debian 12 distroless 镜像中以非 root 用户运行该文件。`deploy/docker-compose.yml` 使用 GitHub Container Registry 中的 `latest` 镜像、普通端口发布（而不是 host 网络），并将凭据持久化到挂载在 `/data` 的命名 volume 中。
+发布镜像在 Debian Bookworm 上使用 Go 1.22 构建静态二进制文件，然后在带有 CA 证书的 Debian 12 distroless 镜像中以非 root 用户运行该文件。`deploy/docker-compose.yml` 使用 GitHub Container Registry 中的 `latest` 镜像、普通端口发布（而不是 host 网络），并将 OAuth 凭据和开关请求日志保存在挂载到 `/data` 的命名卷中。
 
 ```bash
 read -r -p 'EWELINK_APP_ID: ' EWELINK_APP_ID
@@ -131,7 +131,7 @@ docker compose -f deploy/docker-compose.yml up -d
 docker compose -f deploy/docker-compose.yml logs -f ewelink-lan-ctl
 ```
 
-Compose 通过 `environment` 显式传递配置，不使用服务级 `env_file`。执行 Compose 前必须提供 `EWELINK_APP_ID` 和 `EWELINK_APP_SECRET`；推荐按上例从当前 shell 安全读取，避免将 Secret 写进命令历史。其他配置可选，并使用配置表中的默认值。Compose 始终强制设置 `EWELINK_LISTEN_ADDR=:33998` 和 `EWELINK_STATE_FILE=/data/state.json`。使用 `docker compose -f deploy/docker-compose.yml down` 停止容器而不删除凭据。除非确实要清除已保存的 OAuth 凭据，否则不要添加 `--volumes`。
+Compose 通过 `environment` 显式传递配置，不使用服务级 `env_file`。执行 Compose 前必须提供 `EWELINK_APP_ID` 和 `EWELINK_APP_SECRET`；推荐按上例从当前 shell 安全读取，避免将 Secret 写进命令历史。其他配置可选，并使用配置表中的默认值。Compose 始终强制设置 `EWELINK_LISTEN_ADDR=:33998` 和 `EWELINK_STATE_FILE=/data/state.json`。`docker compose -f deploy/docker-compose.yml down` 会停止容器并保留数据卷。添加 `--volumes` 会删除卷内的凭据和开关请求日志。
 
 ## 版本发布
 
@@ -264,7 +264,11 @@ curl --fail-with-body "$BASE_URL/api/v1/request-logs"
 
 响应中的 `logs` 按请求完成顺序从新到旧排列。每条记录包含请求时间、来源 IP、设备 ID、请求方法、路由、开关动作、HTTP 状态和耗时。充电请求还会记录电量和两个阈值。执行失败时可查看 `error_code`。
 
-有效的手动开关请求和判定为开或关的充电请求计入日志。普通访问、参数校验失败或判定为 `unchanged` 的请求不计入。服务在内存中保留最近 `limit` 条记录（当前为 200），重启后清空。来源 IP 是与服务直接连接的地址，经过反向代理时可能显示代理 IP。
+有效的手动开关请求和判定为开或关的充电请求计入日志。普通访问、参数校验失败或判定为 `unchanged` 的请求不计入。来源 IP 是与服务直接连接的地址，经过反向代理时可能显示代理 IP。
+
+服务将最近 `limit` 条日志（当前为 200）写入 JSON 文件，重启时自动恢复。文件路径为 `EWELINK_STATE_FILE` 加上 `.request-logs.json`，默认是 `./data/state.json.request-logs.json`。systemd 使用 `/var/lib/ewelink-lan-ctl/state.json.request-logs.json`，Docker Compose 使用数据卷内的 `/data/state.json.request-logs.json`。
+
+日志读写失败时，服务继续处理开关请求，近期记录仍可在本次运行中查看。启动时读取失败会保留原文件，本次运行使用内存。运行中写入失败会在下一条开关记录到达时重试保存近期记录。对应的服务日志类别为 `request_log_read` 和 `request_log_write`。
 
 ### JSON 错误
 

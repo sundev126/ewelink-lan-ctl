@@ -111,7 +111,7 @@
       elements.logRows.replaceChildren(...logs.map(requestLogRow));
       elements.logTable.hidden = logs.length === 0;
       const count = logs.length ? `${logs.length} 条记录` : "暂无开关请求";
-      elements.logStatus.textContent = `${count} · 最多保留 ${limit} 条，重启后清空`;
+      elements.logStatus.textContent = `${count} · 最多保留 ${limit} 条`;
     } catch (error) {
       elements.logStatus.textContent = `无法刷新请求日志。${error instanceof APIError ? error.message : "服务响应格式有误。"}`;
     } finally {
