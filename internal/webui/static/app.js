@@ -44,6 +44,7 @@
   const entries = new Map();
   let loading = false;
   let lastLoaded = 0;
+  let requestLogWasOpen = false;
 
   class APIError extends Error {
     constructor(code, message) {
@@ -117,6 +118,14 @@
     } finally {
       elements.logRefresh.disabled = false;
     }
+  }
+
+  function loadOpenRequestLogs() {
+    const { open } = elements.requestLog;
+    if (open && !requestLogWasOpen) {
+      loadRequestLogs();
+    }
+    requestLogWasOpen = open;
   }
 
   function requestLogRow(log) {
@@ -342,11 +351,7 @@
 
   elements.refresh.addEventListener("click", loadDevices);
   elements.logRefresh.addEventListener("click", loadRequestLogs);
-  elements.requestLog.addEventListener("toggle", () => {
-    if (elements.requestLog.open) {
-      loadRequestLogs();
-    }
-  });
+  elements.requestLog.addEventListener("toggle", loadOpenRequestLogs);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && Date.now() - lastLoaded > autoRefreshAfter) {
       loadDevices();
@@ -354,4 +359,5 @@
   });
 
   loadDevices();
+  loadOpenRequestLogs();
 })();
